@@ -1,6 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 from stack_sentinel.agent.state import AgentState
+from stack_sentinel.agent.routing import extract_ids
 
 
 class IntentResult(BaseModel):
@@ -22,4 +23,5 @@ def classify_intent_node(state: AgentState, llm) -> dict:
         ("system", SYSTEM),
         ("user", state["user_input"]),
     ])
-    return {"intent": result.intent}
+    ids = extract_ids(state["user_input"])
+    return {"intent": result.intent, **ids}
