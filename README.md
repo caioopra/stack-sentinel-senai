@@ -36,6 +36,31 @@ uv run pytest                                            # tudo verde
   (`IntentResult`) pra classificar a intenção. Os testes injetam o `FakeClassifier`
   (`stack_sentinel/agent/fakes.py`), que espelha a interface do chat model real, sem exigir chave de API.
 
+## Demos da Aula 3
+
+A mock API precisa estar no ar (deixe rodando num terminal):
+
+```bash
+uv run uvicorn stack_sentinel.mock.api:app --port 8000   # sobe a mock API (deixe rodando)
+uv run pytest tests/test_routing.py -v                   # Demo: qual rota o agente escolhe
+uv run pytest tests/test_fetch_nodes.py -v               # Demo: node consultando via MCP
+uv run python -m stack_sentinel.agent.demo               # Demo: incidente ponta a ponta
+uv run pytest                                            # tudo verde
+```
+
+- **Routing** — `stack_sentinel/agent/routing.py`: `extract_ids` (regex de `TCK-\d+`/`BLD-\d+`)
+  e `route_by_intent` (intenção → nó, com `fallback`). O `classify_intent_node` passou a
+  devolver a intenção **e** os ids num passo só.
+- **Fetch nodes** — `stack_sentinel/agent/nodes.py`: nós assíncronos que pegam a tool pelo nome
+  em `tools_by_name` (tools do MCP já convertidas pelo `langchain-mcp-adapters`) e a invocam.
+  Nenhum nó monta JSON-RPC na mão; id ausente vira erro controlado no state.
+- **Grafo** — `stack_sentinel/agent/graph.py` (`build_agent`): `classify → rota condicional →
+  fetch_ticket | fetch_build | docs | fallback → final_answer`. O `docs_node` lê o resource
+  `docs://severity-policy` e carrega o prompt `incident_triage` pela sessão do adapter.
+- **Ponta a ponta** — `stack_sentinel/agent/demo.py` sobe o MCP Server via stdio, monta o grafo
+  com o `FakeClassifier` (determinístico) e roda as 4 perguntas do cenário, com fallback honesto
+  na pergunta fora do domínio.
+
 ### LLM real (opcional)
 
 Em produção, no lugar do `FakeClassifier`, injeta-se um chat model de verdade —
