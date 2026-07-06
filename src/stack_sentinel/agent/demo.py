@@ -26,10 +26,11 @@ async def main():
         "Qual o status do ticket TCK-101?",
         "O build BLD-203 esta quebrado?",
         "Como devo tratar um incidente critico?",
+        "O incidente do servico auth no build BLD-203 e sistemico?",
         "Qual a capital da Franca?",
     ]
     for q in perguntas:
-        out = await app.ainvoke(initial_state(q))
+        out = await app.ainvoke(initial_state(q), {"max_concurrency": 8})
         print(q, "->", out["final_answer"])
 
 
