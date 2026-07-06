@@ -1,4 +1,5 @@
-from typing import TypedDict
+import operator
+from typing import Annotated, TypedDict
 
 
 class AgentState(TypedDict):
@@ -6,6 +7,7 @@ class AgentState(TypedDict):
     intent: str | None
     ticket_id: str | None
     build_id: str | None
-    context: dict | None
+    service: str | None
+    context: Annotated[dict, operator.or_]  # antes: dict | None (sobrescrevia)
     error: str | None
     final_answer: str | None

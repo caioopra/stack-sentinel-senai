@@ -60,5 +60,5 @@ def build_agent(client, tools_by_name, llm):
 def initial_state(pergunta: str) -> AgentState:
     return {
         "user_input": pergunta, "intent": None, "ticket_id": None, "build_id": None,
-        "context": None, "error": None, "final_answer": None,
+        "service": None, "context": {}, "error": None, "final_answer": None,
     }
