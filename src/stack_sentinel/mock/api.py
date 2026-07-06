@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI, HTTPException
 
 app = FastAPI(title="stack-sentinel-mock")
@@ -47,4 +49,6 @@ def get_doc(slug: str):
 
 @app.get("/services/{service_name}/health")
 def get_health(service_name: str):
+    if os.getenv("STACK_SENTINEL_HEALTH_FAIL"):
+        raise HTTPException(503, "health check unavailable")
     return {"service": service_name, "status": HEALTH.get(service_name, "unknown")}
