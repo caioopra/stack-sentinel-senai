@@ -56,6 +56,17 @@ async def fetch_build_node(state: AgentState, tools_by_name) -> dict:
     return {"context": {"build": _as_dict(result)}}
 
 
+def dispatch_incident_node(state: AgentState) -> dict:
+    return {}  # no de fan-out; nao altera o state, so ancora as arestas
+
+
+async def health_node(state: AgentState, tools_by_name) -> dict:
+    service = state.get("service") or "auth"
+    health = await tools_by_name["fetch_service_health"].ainvoke({"service": service})
+    logger.info("health_node ok service=%s", service)
+    return {"context": {"health": _as_dict(health)}}
+
+
 async def enrich_health_node(state: AgentState, tools_by_name) -> dict:
     ticket = (state.get("context") or {}).get("ticket")
     if not ticket:
@@ -80,6 +91,7 @@ async def docs_node(state: AgentState, client, llm) -> dict:
             arguments={"user_question": state["user_input"], "available_context": policy},
         )
     # opcional: llm.invoke(msgs) para gerar a triagem; aqui guardamos a evidencia
+    logger.info("docs_node ok policy_len=%d", len(policy))
     return {"context": {"policy": policy}}
 
 
