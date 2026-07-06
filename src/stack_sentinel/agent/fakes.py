@@ -9,6 +9,9 @@ class FakeClassifier:
 
     def invoke(self, messages):
         texto = messages[-1][1].lower()
+        cita_servico = any(t in texto for t in ("build", "bld", "auth", "billing"))
+        if "incidente" in texto and cita_servico:
+            return IntentResult(intent="incident")
         if "ticket" in texto or "tck" in texto:
             return IntentResult(intent="ticket")
         if "build" in texto or "bld" in texto:
