@@ -56,6 +56,20 @@ async def fetch_build_node(state: AgentState, tools_by_name) -> dict:
     return {"context": {"build": _as_dict(result)}}
 
 
+async def enrich_health_node(state: AgentState, tools_by_name) -> dict:
+    ticket = (state.get("context") or {}).get("ticket")
+    if not ticket:
+        return {}  # nada a enriquecer; segue o fluxo
+    service = ticket["service"]
+    health = await tools_by_name["fetch_service_health"].ainvoke(
+        {"service": service}
+    )
+    ctx = dict(state.get("context") or {})   # merge manual (funciona em serie)
+    ctx["health"] = _as_dict(health)
+    logger.info("enrich_health_node ok service=%s", service)
+    return {"context": ctx}
+
+
 async def docs_node(state: AgentState, client, llm) -> dict:
     async with client.session("stack-sentinel") as session:
         res = await session.read_resource("docs://severity-policy")
