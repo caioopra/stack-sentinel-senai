@@ -109,6 +109,22 @@ def final_answer_node(state: AgentState) -> dict:
 
 
 def montar_resumo(intent: str, ctx: dict) -> str:
+    if intent == "incident" or ({"build", "health", "policy"} <= ctx.keys()):
+        partes = ["Incidente (visao ampla):"]
+        b = ctx.get("build")
+        if b:
+            partes.append(f"build no servico {b['service']} esta {b['status']} "
+                          f"(branch {b['branch']}, commit {b['commit']}).")
+        h = ctx.get("health")
+        if h:
+            partes.append(f"Saude do servico {h.get('service', '?')}: "
+                          f"{h.get('status', 'unknown')}.")
+        p = ctx.get("policy")
+        if p:
+            partes.append(f"Politica aplicavel: {p}")
+        partes.append("Proximo passo: correlacionar build, saude e politica "
+                      "para decidir a severidade.")
+        return " ".join(partes)
     if "ticket" in ctx:
         t = ctx["ticket"]
         resumo = (f"Resumo: {t['summary']} (servico {t['service']}). "
