@@ -99,9 +99,18 @@ def final_answer_node(state: AgentState) -> dict:
 def montar_resumo(intent: str, ctx: dict) -> str:
     if "ticket" in ctx:
         t = ctx["ticket"]
-        return (f"Resumo: {t['summary']} (servico {t['service']}). "
-                f"Severidade: {t['severity']}. Status: {t['status']}. "
-                f"Proximo passo: priorizar conforme a severidade.")
+        resumo = (f"Resumo: {t['summary']} (servico {t['service']}). "
+                  f"Severidade: {t['severity']}. Status: {t['status']}. "
+                  f"Proximo passo: priorizar conforme a severidade.")
+        health = ctx.get("health")
+        if health:
+            status = health.get("status", "unknown")
+            if status == "unknown":
+                resumo += (f" Saude do servico {t['service']} nao pode ser confirmada "
+                           f"(status unknown).")
+            else:
+                resumo += f" Saude do servico {t['service']}: {status}."
+        return resumo
     if "build" in ctx:
         b = ctx["build"]
         return (f"Resumo: build no servico {b['service']} esta {b['status']} "
