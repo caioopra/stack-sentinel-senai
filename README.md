@@ -73,3 +73,24 @@ llm = init_chat_model("google_genai:gemini-2.5-flash")  # Gemini free tier
 from langchain_ollama import ChatOllama
 llm = ChatOllama(model="llama3.1")                       # Ollama local
 ```
+
+## Demos da Aula 4
+
+A mock API precisa estar no ar (deixe rodando num terminal):
+
+```bash
+uv run uvicorn stack_sentinel.mock.api:app --port 8000   # sobe a mock API (deixe rodando)
+uv run pytest tests/test_health_tool.py -v               # Demo 1: tool MCP resiliente
+uv run python -m stack_sentinel.agent.demo               # Demos 2 e 3: enriquecimento + incidente paralelo
+uv run pytest                                            # tudo verde
+```
+
+- **Demo 1 — tool resiliente** — `fetch_service_health` (em `mcp_server/server.py`) usa um cliente
+  httpx compartilhado com pool e timeouts granulares (`tools/http.py`) e retry seletivo no transitório
+  (`tenacity`).
+- **Demo 2 — enriquecimento sequencial** — `enrich_health_node` encadeia ticket → serviço → saúde; o nó
+  tem `retry_policy`, `timeout` e um `error_handler` que mantém o run de pé quando a saúde falha (segue
+  com status `unknown`). Para simular a falha, suba a mock com `STACK_SENTINEL_HEALTH_FAIL=1`.
+- **Demo 3 — fan-out/fan-in paralelo** — a intenção `incident` dispara build, health e docs em paralelo,
+  junta as evidências num agregador deferido (`defer=True`) e usa `context` com reducer (`operator.or_`)
+  para não perder dado, com `max_concurrency` no invoke.
