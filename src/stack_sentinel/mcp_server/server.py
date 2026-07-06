@@ -2,9 +2,13 @@ import os
 import httpx
 from pydantic import BaseModel
 from mcp.server.fastmcp import FastMCP
+from tenacity import retry, stop_after_attempt, wait_exponential_jitter, retry_if_exception
+from stack_sentinel.tools.http import make_client
 
 BASE = os.getenv("STACK_SENTINEL_API", "http://localhost:8000")
 mcp = FastMCP("stack-sentinel")
+
+_client = make_client(BASE)
 
 
 class TicketContext(BaseModel):
@@ -41,6 +45,35 @@ def fetch_build_status(build_id: str) -> BuildStatus:
     except httpx.HTTPError:
         raise ValueError(f"build {build_id} indisponível")
     return BuildStatus(**r.json())
+
+
+def _transitorio(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in {429, 500, 502, 503, 504}
+    return False
+
+
+class ServiceHealth(BaseModel):
+    service: str
+    status: str
+
+
+# waits curtos e 2 tentativas para a demo ser rapida
+@retry(stop=stop_after_attempt(2),
+       wait=wait_exponential_jitter(initial=0.2, max=1.0),
+       retry=retry_if_exception(_transitorio), reraise=True)
+def _health_call(service: str) -> dict:
+    r = _client.get(f"/services/{service}/health")
+    r.raise_for_status()
+    return r.json()
+
+
+@mcp.tool()
+def fetch_service_health(service: str) -> ServiceHealth:
+    """Retorna service e status de saude de um servico interno."""
+    return ServiceHealth(**_health_call(service))
 
 
 @mcp.resource("docs://severity-policy")
