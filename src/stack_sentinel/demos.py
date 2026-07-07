@@ -96,6 +96,36 @@ def local_embed(texts: list[str]) -> list[list[float]]:
     return vecs
 
 
+def _seed(store, tenant):
+    ns = (tenant, "investigacoes", "auth")
+    store.put(ns, "TCK-090", {
+        "text": "erro 403 no dashboard apos alterar a role; causa cache de permissao com TTL de 15 minutos; acao invalidar cache",
+        "causa": "cache de permissao, TTL 15min", "fonte": "runbook-auth"})
+    store.put(ns, "TCK-101", {
+        "text": "usuario recebe 403 no recurso; role sem permissao apos troca; acao revisar role",
+        "causa": "role sem permissao no recurso", "fonte": "TCK-101"})
+    store.put(ns, "BLD-203", {
+        "text": "build falhou no passo de testes de integracao; dependencia quebrada",
+        "causa": "dependencia quebrada no build", "fonte": "BLD-203"})
+    store.put(ns, "UI-12", {
+        "text": "botao de exportar sumiu no dashboard apos deploy de front",
+        "causa": "regressao de UI", "fonte": "UI-12"})
+
+
+def demo_retrieval(tenant: str):
+    # index de embeddings habilita busca por significado; embed o campo "text"
+    store = InMemoryStore(index={"dims": _DIMS, "embed": local_embed, "fields": ["text"]})
+    _seed(store, tenant)
+
+    query = "erro 403 depois de trocar a role"
+    hits = store.search((tenant, "investigacoes", "auth"), query=query, limit=2)
+
+    print(f"query: {query}")
+    for h in hits:
+        print(f"  {h.key}  score={h.score:.2f}  causa={h.value['causa']}  fonte={h.value['fonte']}")
+    print("injetado no prompt: so esses top-k, com a fonte. Nao a base inteira.")
+
+
 # ---------- runner ----------
 
 def main():
@@ -108,7 +138,7 @@ def main():
     demos = {
         (5, 1): demo_session,
         (5, 2): lambda: demo_persistent(args.tenant),
-        # (5, 3) e adicionado a seguir
+        (5, 3): lambda: demo_retrieval(args.tenant),
     }
     fn = demos.get((args.aula, args.demo))
     if fn is None:
