@@ -43,6 +43,29 @@ def demo_session():
           app.get_state(cfg_novo).values["history"])
 
 
+from langgraph.store.memory import InMemoryStore
+
+
+# ---------- AULA 5 / DEMO 2: isolamento por tenant ----------
+
+def demo_persistent(tenant: str):
+    store = InMemoryStore()
+
+    # grava uma investigacao do tenant acme, no namespace (tenant, area, servico)
+    store.put(("acme", "investigacoes", "auth"), "TCK-101", {
+        "text": "erro 403 no dashboard apos troca de role; acao invalidar cache",
+        "causa": "cache de permissao apos troca de role",
+        "acao": "invalidar cache de permissao",
+    })
+    print("gravado em namespace ('acme','investigacoes','auth') key=TCK-101")
+
+    # le a partir do tenant informado por --tenant (sem query = lista o namespace)
+    hits = store.search((tenant, "investigacoes", "auth"), limit=5)
+    print(f"busca do tenant '{tenant}':", [h.key for h in hits])
+    if not hits:
+        print(f"tenant '{tenant}' nao ve a memoria de acme: isolamento por namespace")
+
+
 # ---------- runner ----------
 
 def main():
@@ -54,7 +77,8 @@ def main():
 
     demos = {
         (5, 1): demo_session,
-        # (5, 2) e (5, 3) sao adicionados nos prompts 2 e 3
+        (5, 2): lambda: demo_persistent(args.tenant),
+        # (5, 3) e adicionado no prompt 3
     }
     fn = demos.get((args.aula, args.demo))
     if fn is None:
