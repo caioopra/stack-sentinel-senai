@@ -66,6 +66,36 @@ def demo_persistent(tenant: str):
         print(f"tenant '{tenant}' nao ve a memoria de acme: isolamento por namespace")
 
 
+import hashlib, math, re
+
+
+# ---------- AULA 5 / DEMO 3: recuperacao contextual ----------
+
+_DIMS = 256
+
+# stopwords PT: termos muito comuns casam por acaso e poluem a similaridade
+# lexica (ex.: "de" aproxima incidentes nao relacionados). PRODUCAO: um modelo
+# de embedding real captura significado e dispensa esta lista.
+_STOP = {"de", "a", "o", "no", "na", "com", "apos", "e", "do", "da",
+         "os", "as", "um", "uma"}
+
+def local_embed(texts: list[str]) -> list[list[float]]:
+    # embedding didatico local, lexico, offline e deterministico.
+    # PRODUCAO: troque por gemini-embedding-001, bge/sentence-transformers,
+    # ou nomic-embed-text via Ollama, e ajuste _DIMS.
+    vecs = []
+    for t in texts:
+        v = [0.0] * _DIMS
+        for tok in re.findall(r"[a-z0-9]+", t.lower()):
+            if tok in _STOP:
+                continue
+            h = int(hashlib.md5(tok.encode()).hexdigest(), 16)
+            v[h % _DIMS] += 1.0
+        norm = math.sqrt(sum(x * x for x in v)) or 1.0
+        vecs.append([x / norm for x in v])
+    return vecs
+
+
 # ---------- runner ----------
 
 def main():
@@ -78,7 +108,7 @@ def main():
     demos = {
         (5, 1): demo_session,
         (5, 2): lambda: demo_persistent(args.tenant),
-        # (5, 3) e adicionado no prompt 3
+        # (5, 3) e adicionado a seguir
     }
     fn = demos.get((args.aula, args.demo))
     if fn is None:
