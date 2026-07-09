@@ -302,6 +302,101 @@ def demo_injection():
           "a instrucao no dado e ignorada, barrada e registrada como suspeita.")
 
 
+from langgraph.types import interrupt, Command
+
+
+# ---------- AULA 6 / DEMO 2: human-in-the-loop (interrupt/approve/reject) ----------
+#
+# Antes de uma acao IRREVERSIVEL, o agente NAO executa direto: ele propoe a
+# acao e PAUSA com interrupt(), devolvendo o payload para um humano revisar.
+# O run so continua quando alguem retoma com Command(resume=...):
+#   - approve -> executa a acao
+#   - reject  -> descarta a acao (nada muda em producao)
+# Precisa de checkpointer: o interrupt persiste o estado para poder retomar.
+
+# "producao" ficticia: o efeito colateral irreversivel acontece aqui
+WORLD = {"auth_deploy": "a1b2c3d"}
+
+
+class HitlState(TypedDict):
+    incident: str
+    proposta: dict | None
+    decision: str | None
+    outcome: str | None
+
+
+def _propose_node(state: HitlState) -> dict:
+    proposta = {
+        "action": "rollback_deploy",
+        "args": {"service": "auth", "de": WORLD["auth_deploy"], "para": "9f8e7d6"},
+        "motivo": "auth degradado apos o ultimo deploy; voltar ao commit anterior",
+        "reversivel": False,
+    }
+    # PAUSA aqui: o payload vai para o humano; interrupt() so retorna no resume
+    decisao = interrupt({"aprovacao_necessaria": proposta})
+    return {"proposta": proposta, "decision": decisao}
+
+
+def _execute_node(state: HitlState) -> dict:
+    alvo = state["proposta"]["args"]["para"]
+    WORLD["auth_deploy"] = alvo                       # efeito colateral irreversivel
+    print(f"    [EFEITO] rollback APLICADO em producao: auth -> {alvo}")
+    return {"outcome": f"EXECUTADO: auth revertido para {alvo}"}
+
+
+def _skip_node(state: HitlState) -> dict:
+    print(f"    [EFEITO] nada aplicado: auth continua em {WORLD['auth_deploy']}")
+    return {"outcome": "NAO EXECUTADO: proposta rejeitada; producao intacta"}
+
+
+def _route_decision(state: HitlState) -> str:
+    return "execute" if state["decision"] == "approve" else "skip"
+
+
+def _build_hitl_app():
+    g = StateGraph(HitlState)
+    g.add_node("propose", _propose_node)
+    g.add_node("execute", _execute_node)
+    g.add_node("skip", _skip_node)
+    g.add_edge(START, "propose")
+    g.add_conditional_edges("propose", _route_decision,
+                            {"execute": "execute", "skip": "skip"})
+    g.add_edge("execute", END)
+    g.add_edge("skip", END)
+    return g.compile(checkpointer=InMemorySaver())   # interrupt exige checkpointer
+
+
+def _run_scenario(decisao_humana: str):
+    print(f"\n=== CENARIO: humano decide '{decisao_humana}' ===")
+    WORLD["auth_deploy"] = "a1b2c3d"                  # producao limpa antes do cenario
+    app = _build_hitl_app()
+    cfg = {"configurable": {"thread_id": f"inc-{decisao_humana}"}}
+
+    # 1) roda ate a PAUSA (interrupt) -- nada foi executado ainda
+    paused = app.invoke(
+        {"incident": "auth degradado apos deploy",
+         "proposta": None, "decision": None, "outcome": None}, cfg)
+    itr = paused["__interrupt__"][0].value["aprovacao_necessaria"]
+    print("    [PAUSA] agente aguardando decisao humana antes de acao irreversivel")
+    print(f"    acao proposta : {itr['action']}({_fmt_args(itr['args'])})")
+    print(f"    motivo        : {itr['motivo']}")
+    print(f"    reversivel    : {itr['reversivel']}")
+    print(f"    producao antes: auth={WORLD['auth_deploy']}")
+
+    # 2) humano retoma com a decisao; SO agora o run continua
+    print(f"    humano -> {decisao_humana}")
+    final = app.invoke(Command(resume=decisao_humana), cfg)
+    print(f"    resultado     : {final['outcome']}")
+
+
+def demo_hitl():
+    print("DEMO: human-in-the-loop -- pausar em acao sensivel e o humano decidir")
+    _run_scenario("approve")
+    _run_scenario("reject")
+    print("\nresumo: o interrupt pausa ANTES da acao irreversivel; approve executa "
+          "o efeito, reject descarta. O humano decide no meio do fluxo.")
+
+
 # ---------- runner ----------
 
 def main():
@@ -316,6 +411,7 @@ def main():
         (5, 2): lambda: demo_persistent(args.tenant),
         (5, 3): lambda: demo_retrieval(args.tenant),
         (6, 1): demo_injection,
+        (6, 2): demo_hitl,
     }
     fn = demos.get((args.aula, args.demo))
     if fn is None:
