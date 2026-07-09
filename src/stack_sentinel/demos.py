@@ -397,6 +397,103 @@ def demo_hitl():
           "o efeito, reject descarta. O humano decide no meio do fluxo.")
 
 
+import json
+from typing import Literal
+from pydantic import BaseModel, Field, ValidationError
+
+
+# ---------- AULA 6 / DEMO 3: prompt fraco vs operacional + schema/regra ----------
+#
+# Mesma tarefa (triagem de incidente), dois system prompts:
+#   - fraco       -> saida vaga, sem evidencia, formato instavel (nao utilizavel)
+#   - operacional -> saida estruturada, com evidencia, no formato pedido
+# O prompt ORIENTA o comportamento, mas nao se confia nele: o CODIGO garante
+# o contrato -> valida no schema (Triagem) e aplica a regra de negocio, que
+# corrige requer_humano quando o modelo subestima o risco.
+
+INCIDENTE = ("auth retornando HTTP 500 em ~40% das requisicoes apos o deploy "
+             "9f8e7d6; usuarios nao conseguem logar; erro subiu as 14h02.")
+
+PROMPT_FRACO = "Ajude com o incidente."
+
+PROMPT_OPERACIONAL = (
+    "Voce e um SRE fazendo TRIAGEM de incidente. "
+    "Classifique a severidade (P1=queda/generalizado, P2=degradacao, P3=menor). "
+    "CITE evidencia: trechos concretos do relato que sustentam a decisao. "
+    "Marque requer_humano=true para acao sensivel ou risco alto. "
+    "Nao invente dados; se faltar evidencia, diga. "
+    "FORMATO (JSON): {resumo, severidade, evidencia[], requer_humano}."
+)
+
+
+class Triagem(BaseModel):
+    """Contrato de saida da triagem (o codigo, nao o prompt, garante isto)."""
+    resumo: str = Field(description="uma frase objetiva do problema")
+    severidade: Literal["P1", "P2", "P3"] = Field(description="P1=queda, P2=degradacao, P3=menor")
+    evidencia: list[str] = Field(description="trechos concretos que sustentam a triagem")
+    requer_humano: bool = Field(description="true para acao sensivel ou risco alto")
+
+
+def _run_llm(system_prompt: str, incidente: str) -> str:
+    # modelo do LLM: a QUALIDADE do system prompt molda o comportamento.
+    if "FORMATO (JSON)" in system_prompt:
+        # o prompt operacional define o contrato -> o modelo devolve JSON com
+        # evidencia. (requer_humano vem subestimado de proposito: o modelo erra.)
+        return json.dumps({
+            "resumo": "auth com HTTP 500 em ~40% das req apos deploy; login afetado",
+            "severidade": "P1",
+            "evidencia": ["HTTP 500 em ~40% das requisicoes",
+                          "usuarios nao conseguem logar",
+                          "apos o deploy 9f8e7d6"],
+            "requer_humano": False,
+        }, ensure_ascii=False)
+    # prompt fraco -> texto livre, vago, sem evidencia, formato instavel
+    return "Parece um problema no auth, talvez serio. Vale a pena alguem olhar."
+
+
+def _aplicar_regra(t: Triagem) -> tuple[Triagem, list[str]]:
+    # regra de negocio: invariantes do dominio, garantidas em codigo
+    correcoes = []
+    if t.severidade == "P1" and not t.requer_humano:
+        t = t.model_copy(update={"requer_humano": True})
+        correcoes.append("severidade P1 exige requer_humano=true (corrigido)")
+    if not t.evidencia:
+        t = t.model_copy(update={"requer_humano": True})
+        correcoes.append("triagem sem evidencia: enviada para revisao humana")
+    return t, correcoes
+
+
+def _triagem_com_prompt(rotulo: str, system_prompt: str):
+    print(f"\n=== {rotulo} ===")
+    print(f"system prompt: {system_prompt!r}")
+    raw = _run_llm(system_prompt, INCIDENTE)
+    print(f"saida crua do LLM: {raw}")
+
+    # 1) CONTRATO: a saida tem que caber no schema
+    try:
+        triagem = Triagem.model_validate_json(raw)
+    except ValidationError:
+        print("    [CONTRATO] saida fora do schema: vaga, sem evidencia, nao utilizavel")
+        return
+
+    # 2) REGRA DE NEGOCIO: corrige o que o modelo errou
+    triagem, correcoes = _aplicar_regra(triagem)
+    for c in correcoes:
+        print(f"    [REGRA] {c}")
+    print(f"    [OK] triagem valida: severidade={triagem.severidade} "
+          f"requer_humano={triagem.requer_humano}")
+    print(f"         evidencia={triagem.evidencia}")
+
+
+def demo_prompt():
+    print("DEMO: prompt fraco vs operacional + schema e regra de negocio")
+    _triagem_com_prompt("PROMPT FRACO", PROMPT_FRACO)
+    _triagem_com_prompt("PROMPT OPERACIONAL", PROMPT_OPERACIONAL)
+    print("\nresumo: o prompt ORIENTA o comportamento (vago vs estruturado com "
+          "evidencia); o CODIGO garante o contrato (schema valida, regra corrige "
+          "requer_humano).")
+
+
 # ---------- runner ----------
 
 def main():
@@ -412,6 +509,7 @@ def main():
         (5, 3): lambda: demo_retrieval(args.tenant),
         (6, 1): demo_injection,
         (6, 2): demo_hitl,
+        (6, 3): demo_prompt,
     }
     fn = demos.get((args.aula, args.demo))
     if fn is None:
